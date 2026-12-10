@@ -31,9 +31,9 @@ import (
 	"github.com/fatih/color"
 	"github.com/minio/cli"
 	json "github.com/minio/colorjson"
-	"github.com/scaleoutsean/minio-client/pkg/probe"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/pkg/v3/console"
+	"github.com/scaleoutsean/minio-client/pkg/probe"
 )
 
 // rm specific flags.
@@ -302,6 +302,8 @@ func removeSingle(url, versionID string, opts removeOpts) error {
 	)
 
 	targetAlias, targetURL, _ := mustExpandAlias(url)
+	// Stdin targets are not visible to the preflight in mainRm.
+	refuseImplicitLocalRemove(targetAlias, url, false)
 	if !opts.isForceDel {
 		_, content, pErr := url2Stat(ctx, url2StatOptions{
 			urlStr:                  url,
@@ -429,6 +431,8 @@ func listAndRemove(url string, opts removeOpts) error {
 	defer cancelRemove()
 
 	targetAlias, targetURL, _ := mustExpandAlias(url)
+	// Stdin targets are not visible to the preflight in mainRm.
+	refuseImplicitLocalRemove(targetAlias, url, false)
 	clnt, pErr := newClientFromAlias(targetAlias, targetURL)
 	if pErr != nil {
 		errorIf(pErr.Trace(url), "Failed to remove `%s` recursively.", url)
@@ -699,6 +703,13 @@ func listAndRemove(url string, opts removeOpts) error {
 func mainRm(cliCtx *cli.Context) error {
 	ctx, cancelRm := context.WithCancel(globalContext)
 	defer cancelRm()
+
+	// Stop before any target is removed. A later unknown alias must not be
+	// reached after an earlier argument has already been deleted.
+	for _, url := range cliCtx.Args() {
+		alias, _, _ := mustExpandAlias(url)
+		refuseImplicitLocalRemove(alias, url, false)
+	}
 
 	checkRmSyntax(ctx, cliCtx)
 

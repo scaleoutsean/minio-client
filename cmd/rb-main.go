@@ -27,9 +27,9 @@ import (
 	"github.com/fatih/color"
 	"github.com/minio/cli"
 	json "github.com/minio/colorjson"
-	"github.com/scaleoutsean/minio-client/pkg/probe"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/pkg/v3/console"
+	"github.com/scaleoutsean/minio-client/pkg/probe"
 )
 
 var rbFlags = []cli.Flag{
@@ -237,6 +237,13 @@ func isS3NamespaceRemoval(url string) bool {
 func mainRemoveBucket(cliCtx *cli.Context) error {
 	ctx, cancelRemoveBucket := context.WithCancel(globalContext)
 	defer cancelRemoveBucket()
+
+	// Before checkRbSyntax: a bare unresolved name is classified as site-wide
+	// removal, which hides the local-filesystem fallback.
+	for _, targetURL := range cliCtx.Args() {
+		alias, _, _ := mustExpandAlias(targetURL)
+		refuseImplicitLocalRemove(alias, targetURL, true)
+	}
 
 	// check 'rb' cli arguments.
 	checkRbSyntax(cliCtx)

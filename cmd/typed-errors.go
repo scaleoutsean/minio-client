@@ -93,6 +93,12 @@ var errNoMatchingHost = func(URL string) *probe.Error {
 	return probe.NewError(noMatchingHostErr(errors.New(msg))).Untrace()
 }
 
+type implicitLocalRemoveErr error
+
+var errImplicitLocalRemove = func(urlStr string) *probe.Error {
+	return probe.NewError(implicitLocalRemoveErr(errors.New(implicitLocalRemoveMessage(urlStr)))).Untrace()
+}
+
 type invalidSourceErr error
 
 var errInvalidSource = func(URL string) *probe.Error {
