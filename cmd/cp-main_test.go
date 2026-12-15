@@ -18,9 +18,186 @@
 package cmd
 
 import (
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
+
+	"github.com/scaleoutsean/minio-client/pkg/probe"
 )
+
+type testCopyProgress struct{}
+
+func (testCopyProgress) Read(p []byte) (int, error) { return len(p), nil }
+func (testCopyProgress) Get() int64                 { return 0 }
+func (testCopyProgress) SetTotal(int64)             {}
+
+func setupCopyTestConfig(t *testing.T) {
+	t.Helper()
+	previous := loadMcConfig
+	loadMcConfig = func() (*configV10, *probe.Error) { return newMcConfig(), nil }
+	t.Cleanup(func() { loadMcConfig = previous })
+}
+
+func TestCopyIgnoreExisting(t *testing.T) {
+	setupCopyTestConfig(t)
+	dir := t.TempDir()
+	source := filepath.Join(dir, "source")
+	if err := os.WriteFile(source, []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name      string
+		target    string
+		existing  string
+		want      string
+		wantError bool
+	}{
+		{name: "missing", target: "missing", want: "new"},
+		{name: "existing", target: "existing", existing: "old", want: "old"},
+		{name: "stat error", target: "not-a-directory/child", wantError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			target := filepath.Join(dir, tc.target)
+			if tc.existing != "" {
+				if err := os.WriteFile(target, []byte(tc.existing), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.wantError {
+				if err := os.WriteFile(filepath.Join(dir, "not-a-directory"), []byte("x"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			result := doCopy(context.Background(), doCopyOpts{
+				cpURLs: URLs{
+					SourceContent: &ClientContent{URL: *newClientURL(source), Size: 3},
+					TargetContent: &ClientContent{URL: *newClientURL(target)},
+				},
+				pg:          testCopyProgress{},
+				ifNotExists: true,
+			})
+			if (result.Error != nil) != tc.wantError {
+				t.Fatalf("unexpected copy error: %v", result.Error)
+			}
+			if !tc.wantError {
+				data, err := os.ReadFile(target)
+				if err != nil || string(data) != tc.want {
+					t.Fatalf("target = %q, err = %v; want %q", data, err, tc.want)
+				}
+			}
+		})
+	}
+}
+
+func TestCopyIgnoreExistingS3(t *testing.T) {
+	setupCopyTestConfig(t)
+	const size = 17 * 1024 * 1024
+	source := filepath.Join(t.TempDir(), "source")
+	file, err := os.Create(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = file.Truncate(size); err != nil {
+		t.Fatal(err)
+	}
+	if err = file.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name       string
+		headStatus int
+		putStatus  int
+		wantPuts   int
+		wantError  bool
+	}{
+		{name: "existing", headStatus: http.StatusOK},
+		{name: "created", headStatus: http.StatusNotFound, putStatus: http.StatusOK, wantPuts: 1},
+		{name: "concurrent creation", headStatus: http.StatusNotFound, putStatus: http.StatusPreconditionFailed, wantPuts: 1},
+		{name: "denied", headStatus: http.StatusForbidden, wantError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var puts int
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.Method == http.MethodGet && r.URL.Query().Has("location"):
+					fmt.Fprint(w, `<LocationConstraint xmlns="http://s3.amazonaws.com/doc/2006-03-01/">us-east-1</LocationConstraint>`)
+				case r.Method == http.MethodHead:
+					if tc.headStatus == http.StatusOK {
+						w.Header().Set("Last-Modified", "Mon, 02 Jan 2006 15:04:05 GMT")
+						w.Header().Set("ETag", `"existing"`)
+					}
+					w.WriteHeader(tc.headStatus)
+				case r.Method == http.MethodPut:
+					puts++
+					if r.Header.Get("If-None-Match") != "*" {
+						t.Errorf("missing conditional write header: %v", r.Header)
+					}
+					if _, err := io.Copy(io.Discard, r.Body); err != nil {
+						t.Error(err)
+					}
+					w.WriteHeader(tc.putStatus)
+				default:
+					t.Errorf("unexpected request: %s %s", r.Method, r.URL)
+					w.WriteHeader(http.StatusBadRequest)
+				}
+			}))
+			defer server.Close()
+			t.Setenv("MC_HOST_cptest", strings.Replace(server.URL, "http://", "http://access:secret@", 1))
+
+			result := doCopy(context.Background(), doCopyOpts{
+				cpURLs: URLs{
+					SourceContent: &ClientContent{URL: *newClientURL(source), Size: size},
+					TargetAlias:   "cptest",
+					TargetContent: &ClientContent{URL: *newClientURL(server.URL + "/bucket/key")},
+				},
+				pg:          testCopyProgress{},
+				ifNotExists: true,
+			})
+			if (result.Error != nil) != tc.wantError {
+				t.Fatalf("unexpected copy error: %v", result.Error)
+			}
+			if puts != tc.wantPuts {
+				t.Fatalf("got %d PUT requests, want %d", puts, tc.wantPuts)
+			}
+		})
+	}
+}
+
+func TestFilePutIfNotExists(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "target")
+	client, err := fsNew(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, data := range []string{"first", "second"} {
+		_, err = client.Put(context.Background(), strings.NewReader(data), int64(len(data)), nil, PutOptions{ifNotExists: true})
+		if data == "first" && err != nil {
+			t.Fatal(err)
+		}
+		if data == "second" {
+			if err == nil {
+				t.Fatal("expected an existing target error")
+			}
+			if _, ok := err.ToGoError().(ObjectAlreadyExists); !ok {
+				t.Fatalf("unexpected error: %v", err)
+			}
+		}
+	}
+	data, e := os.ReadFile(target)
+	if e != nil || string(data) != "first" {
+		t.Fatalf("target = %q, err = %v", data, e)
+	}
+}
 
 func TestParseMetaData(t *testing.T) {
 	metaDataCases := []struct {

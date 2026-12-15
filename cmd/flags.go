@@ -24,8 +24,8 @@ import (
 	"time"
 
 	"github.com/minio/cli"
-	"github.com/scaleoutsean/minio-client/pkg/probe"
 	"github.com/minio/minio-go/v7"
+	"github.com/scaleoutsean/minio-client/pkg/probe"
 )
 
 const envPrefix = "MC_"
@@ -76,12 +76,12 @@ var globalFlags = []cli.Flag{
 	},
 	cli.StringFlag{
 		Name:   "limit-upload",
-		Usage:  "limits uploads to a maximum rate in KiB/s, MiB/s, GiB/s. (default: unlimited)",
+		Usage:  "limit upload rate (e.g. 1KiB or 10MiB per second; 1k/1K = 1000 bytes/s; default: unlimited)",
 		EnvVar: envPrefix + "LIMIT_UPLOAD",
 	},
 	cli.StringFlag{
 		Name:   "limit-download",
-		Usage:  "limits downloads to a maximum rate in KiB/s, MiB/s, GiB/s. (default: unlimited)",
+		Usage:  "limit download rate (e.g. 1KiB or 10MiB per second; 1k/1K = 1000 bytes/s; default: unlimited)",
 		EnvVar: envPrefix + "LIMIT_DOWNLOAD",
 	},
 	cli.DurationFlag{

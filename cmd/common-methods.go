@@ -34,11 +34,11 @@ import (
 	"golang.org/x/net/http/httpguts"
 
 	"github.com/dustin/go-humanize"
-	"github.com/scaleoutsean/minio-client/pkg/probe"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/encrypt"
 	"github.com/minio/minio-go/v7/pkg/tags"
 	"github.com/minio/pkg/v3/env"
+	"github.com/scaleoutsean/minio-client/pkg/probe"
 )
 
 // Check if the passed URL represents a folder. It may or may not exist yet.
@@ -352,8 +352,9 @@ func uploadSourceToTargetURL(ctx context.Context, uploadOpts uploadSourceToTarge
 		metadata[http.CanonicalHeaderKey(k)] = v
 	}
 
-	// Optimize for server side copy if the host is same.
-	if sourceAlias == targetAlias && !uploadOpts.isZip && !uploadOpts.urls.checksum.IsSet() {
+	// Conditional writes require the streaming path; server-side copy cannot
+	// condition on the destination.
+	if sourceAlias == targetAlias && !uploadOpts.isZip && !uploadOpts.urls.checksum.IsSet() && !uploadOpts.ifNotExists {
 		// preserve new metadata and save existing ones.
 		if uploadOpts.preserve {
 			currentMetadata, err := getAllMetadata(ctx, sourceAlias, sourceURL.String(), srcSSE, uploadOpts.urls)
@@ -488,12 +489,13 @@ func uploadSourceToTargetURL(ctx context.Context, uploadOpts uploadSourceToTarge
 			return uploadOpts.urls.WithError(probe.NewError(e))
 		}
 
+		// Multipart completion does not preserve the conditional write header.
 		putOpts := PutOptions{
 			metadata:         filterMetadata(metadata),
 			sse:              tgtSSE,
 			storageClass:     uploadOpts.urls.TargetContent.StorageClass,
 			md5:              uploadOpts.urls.MD5,
-			disableMultipart: uploadOpts.urls.DisableMultipart,
+			disableMultipart: uploadOpts.urls.DisableMultipart || uploadOpts.ifNotExists,
 			isPreserve:       uploadOpts.preserve,
 			multipartSize:    multipartSize,
 			multipartThreads: uint(multipartThreads),

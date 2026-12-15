@@ -29,9 +29,9 @@ import (
 	"github.com/fatih/color"
 	"github.com/minio/cli"
 	json "github.com/minio/colorjson"
-	"github.com/scaleoutsean/minio-client/pkg/probe"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/pkg/v3/console"
+	"github.com/scaleoutsean/minio-client/pkg/probe"
 )
 
 // cp command flags.
@@ -48,6 +48,10 @@ var (
 		cli.BoolFlag{
 			Name:  "recursive, r",
 			Usage: "copy recursively",
+		},
+		cli.BoolFlag{
+			Name:  "ignore-existing",
+			Usage: "skip existing targets (S3 requires conditional writes and uses a single PUT)",
 		},
 		cli.StringFlag{
 			Name:  "older-than",
@@ -195,6 +199,13 @@ EXAMPLES:
   19. Set tags to the uploaded objects
       {{.Prompt}} {{.HelpName}} -r --tags "category=prod&type=backup" ./data/ play/another-bucket/
 
+  20. Copy only objects that do not already exist on the target.
+      {{.Prompt}} {{.HelpName}} --recursive --ignore-existing ./data/ play/another-bucket/
+
+      S3 targets must support conditional writes. Single PUT size limits apply
+      (5 GiB on Amazon S3); same-server copies are streamed through mc.
+      Local targets must support hard links.
+
 `,
 }
 
@@ -250,6 +261,26 @@ func doCopy(ctx context.Context, copyOpts doCopyOpts) URLs {
 	length := copyOpts.cpURLs.SourceContent.Size
 	sourcePath := filepath.ToSlash(filepath.Join(sourceAlias, sourceURL.Path))
 
+	if copyOpts.ifNotExists {
+		targetPath := filepath.ToSlash(filepath.Join(targetAlias, targetURL.Path))
+		targetClient, err := newClientFromAlias(targetAlias, targetURL.String())
+		if err != nil {
+			return copyOpts.cpURLs.WithError(err)
+		}
+		_, err = targetClient.Stat(ctx, StatOptions{
+			headOnly: true,
+			sse:      getSSE(targetPath, copyOpts.encryptionKeys[targetAlias]),
+		})
+		if err == nil {
+			return doCopyFake(copyOpts.cpURLs, copyOpts.pg)
+		}
+		switch err.ToGoError().(type) {
+		case ObjectMissing, PathNotFound:
+		default:
+			return copyOpts.cpURLs.WithError(err)
+		}
+	}
+
 	if progressReader, ok := copyOpts.pg.(*progressBar); ok {
 		progressReader.SetCaption(copyOpts.cpURLs.SourceContent.URL.String() + ":")
 	} else {
@@ -274,6 +305,11 @@ func doCopy(ctx context.Context, copyOpts doCopyOpts) URLs {
 		updateProgressTotal: copyOpts.updateProgressTotal,
 		ifNotExists:         copyOpts.ifNotExists,
 	})
+	if copyOpts.ifNotExists && urls.Error != nil {
+		if _, ok := urls.Error.ToGoError().(ObjectAlreadyExists); ok {
+			return copyOpts.cpURLs.WithError(nil)
+		}
+	}
 	if copyOpts.isMvCmd && urls.Error == nil {
 		rmManager.add(ctx, sourceAlias, sourceURL.String())
 	}
@@ -449,6 +485,7 @@ func doCopySession(ctx context.Context, cancelCopy context.CancelFunc, cli *cli.
 							isMvCmd:        isMvCmd,
 							preserve:       preserve,
 							isZip:          isZip,
+							ifNotExists:    cli.Bool("ignore-existing"),
 						})
 					}, cpURLs.SourceContent.Size)
 				}

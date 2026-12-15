@@ -374,8 +374,10 @@ func (f *fsClient) put(_ context.Context, reader io.Reader, size int64, progress
 		}
 	}
 
-	// Safely completed put. Now commit by renaming to actual filename.
-	if e = os.Rename(objectPartPath, objectPath); e != nil {
+	if e = commitFile(objectPartPath, objectPath, opts.ifNotExists); e != nil {
+		if opts.ifNotExists && os.IsExist(e) {
+			return totalWritten, probe.NewError(ObjectAlreadyExists{Object: objectPath})
+		}
 		err := f.toClientError(e, objectPath)
 		return totalWritten, err.Trace(objectPartPath, objectPath)
 	}
@@ -528,8 +530,10 @@ func (f *fsClient) putN(_ context.Context, reader io.Reader, size int64, progres
 		}
 	}
 
-	// Safely completed put. Now commit by renaming to actual filename.
-	if e = os.Rename(objectPartPath, objectPath); e != nil {
+	if e = commitFile(objectPartPath, objectPath, opts.ifNotExists); e != nil {
+		if opts.ifNotExists && os.IsExist(e) {
+			return totalWritten, probe.NewError(ObjectAlreadyExists{Object: objectPath})
+		}
 		err := f.toClientError(e, objectPath)
 		return totalWritten, err.Trace(objectPartPath, objectPath)
 	}
@@ -547,6 +551,13 @@ func (f *fsClient) putN(_ context.Context, reader io.Reader, size int64, progres
 	}
 
 	return totalWritten, nil
+}
+
+func commitFile(partPath, objectPath string, ifNotExists bool) error {
+	if ifNotExists {
+		return os.Link(partPath, objectPath)
+	}
+	return os.Rename(partPath, objectPath)
 }
 
 // PutPart - create a new file with metadata, reading up to N bytes.

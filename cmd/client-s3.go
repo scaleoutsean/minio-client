@@ -1128,6 +1128,9 @@ func (c *S3Client) Put(ctx context.Context, reader io.Reader, size int64, progre
 	ui, e := c.api.PutObject(ctx, bucket, object, reader, size, opts)
 	if e != nil {
 		errResponse := minio.ToErrorResponse(e)
+		if putOpts.ifNotExists && errResponse.Code == "PreconditionFailed" {
+			return ui.Size, probe.NewError(ObjectAlreadyExists{Object: object})
+		}
 		if errResponse.Code == "UnexpectedEOF" || e == io.EOF {
 			return ui.Size, probe.NewError(UnexpectedEOF{
 				TotalSize:    size,
