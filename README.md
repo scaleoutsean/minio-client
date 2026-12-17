@@ -52,81 +52,11 @@ MinIO Client (mc) provides a modern alternative to UNIX commands like ls, cat, c
   watch      listen for object notification events
 ```
 
-## Docker Container
-### Stable
-```
-docker pull minio/mc
-docker run minio/mc ls play
-```
-
-### Edge
-```
-docker pull minio/mc:edge
-docker run minio/mc:edge ls play
-```
-
-**Note:** Above examples run `mc` against MinIO [_play_ environment](#test-your-setup) by default. To run `mc` against other S3 compatible servers, start the container this way:
-
-```
-docker run -it --entrypoint=/bin/sh minio/mc
-```
-
-then use the [`mc alias` command](#add-a-cloud-storage-service).
-
-### GitLab CI
-When using the Docker container in GitLab CI, you must [set the entrypoint to an empty string](https://docs.gitlab.com/ee/ci/docker/using_docker_images.html#override-the-entrypoint-of-an-image).
-
-```
-deploy:
-  image:
-    name: minio/mc
-    entrypoint: ['']
-  stage: deploy
-  before_script:
-    - mc alias set minio $MINIO_HOST $MINIO_ACCESS_KEY $MINIO_SECRET_KEY
-  script:
-    - mc cp <source> <destination>
-```
-
-## macOS
-### Homebrew
-Install mc packages using [Homebrew](http://brew.sh/)
-
-```
-brew install minio/stable/mc
-mc --help
-```
-
-## GNU/Linux
-### Binary Download
-| Platform | Architecture | URL |
-| ---------- | -------- |------|
-|GNU/Linux|64-bit Intel|https://dl.min.io/client/mc/release/linux-amd64/mc |
-|GNU/Linux|64-bit PPC|https://dl.min.io/client/mc/release/linux-ppc64le/mc |
-|GNU/Linux|64-bit ARM|https://dl.min.io/client/mc/release/linux-arm64/mc |
-|Linux/s390x|S390X|https://dl.min.io/client/mc/release/linux-s390x/mc |
-
-```
-wget https://dl.min.io/client/mc/release/linux-amd64/mc
-chmod +x mc
-./mc --help
-```
-
-## Microsoft Windows
-### Binary Download
-| Platform | Architecture | URL |
-| ---------- | -------- |------|
-|Microsoft Windows|64-bit Intel|https://dl.min.io/client/mc/release/windows-amd64/mc.exe |
-
-```
-mc.exe --help
-```
-
 ## Install from Source
-Source installation is only intended for developers and advanced users. If you do not have a working Golang environment, please follow [How to install Golang](https://golang.org/doc/install). Minimum version required is [go1.22](https://golang.org/dl/#stable)
+This isn't recommended, but it seems to work.
 
 ```sh
-go install github.com/minio/mc@latest
+go install github.com/scaleoutsean/minio-client@latest
 ```
 
 ## Add a Cloud Storage Service
@@ -246,9 +176,6 @@ mc <TAB>
 admin    config   diff     find     ls       mirror   policy   session  sql      update   watch
 cat      cp       event    head     mb       pipe     rm       share    stat     version
 ```
-
-## Contribute to MinIO Project
-Please follow MinIO [Contributor's Guide](https://github.com/minio/mc/blob/master/CONTRIBUTING.md)
 
 ## License
 Use of `mc` is governed by the GNU AGPLv3 license that can be found in the [LICENSE](https://github.com/minio/mc/blob/master/LICENSE) file.
