@@ -103,8 +103,9 @@ var (
 			Usage: "Extract from remote zip file (MinIO server source only)",
 		},
 		cli.IntFlag{
-			Name:  "max-workers",
-			Usage: "maximum number of concurrent copies (default: autodetect)",
+			Name:   "max-workers",
+			Usage:  "maximum number of concurrent copies (0: automatic)",
+			EnvVar: envPrefix + "MAX_WORKERS",
 		},
 		checksumFlag,
 	}
@@ -140,6 +141,7 @@ FLAGS:
 ENVIRONMENT VARIABLES:
   MC_ENC_KMS: KMS encryption key in the form of (alias/prefix=key).
   MC_ENC_S3: S3 encryption key in the form of (alias/prefix=key).
+  MC_MAX_WORKERS: Maximum concurrent copies (0: automatic; overridden by --max-workers).
 
 EXAMPLES:
   01. Copy a list of objects from local file system to Amazon S3 cloud storage.

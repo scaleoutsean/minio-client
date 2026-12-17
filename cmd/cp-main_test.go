@@ -29,8 +29,59 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/minio/cli"
 	"github.com/scaleoutsean/minio-client/pkg/probe"
 )
+
+func TestMaxWorkersEnvironment(t *testing.T) {
+	for _, command := range []cli.Command{cpCmd, mirrorCmd} {
+		t.Run(command.Name, func(t *testing.T) {
+			for _, tc := range []struct {
+				name    string
+				env     string
+				unset   bool
+				args    []string
+				want    int
+				wantErr bool
+			}{
+				{name: "unset", unset: true},
+				{name: "automatic", env: "0"},
+				{name: "environment", env: "2", want: 2},
+				{name: "flag overrides environment", env: "2", args: []string{"--max-workers", "4"}, want: 4},
+				{name: "flag restores automatic", env: "2", args: []string{"--max-workers", "0"}},
+				{name: "invalid environment", env: "invalid", wantErr: true},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					t.Setenv("MC_MAX_WORKERS", tc.env)
+					if tc.unset {
+						if err := os.Unsetenv("MC_MAX_WORKERS"); err != nil {
+							t.Fatal(err)
+						}
+					}
+
+					got := -1
+					app := cli.NewApp()
+					app.Commands = []cli.Command{{
+						Name:  command.Name,
+						Flags: command.Flags,
+						Action: func(ctx *cli.Context) error {
+							got = ctx.Int("max-workers")
+							return nil
+						},
+					}}
+					args := append([]string{"mc", command.Name}, tc.args...)
+					err := app.Run(args)
+					if (err != nil) != tc.wantErr {
+						t.Fatalf("Run() error = %v, want error %t", err, tc.wantErr)
+					}
+					if !tc.wantErr && got != tc.want {
+						t.Fatalf("max-workers = %d, want %d", got, tc.want)
+					}
+				})
+			}
+		})
+	}
+}
 
 type testCopyProgress struct{}
 

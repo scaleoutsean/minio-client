@@ -146,8 +146,9 @@ var (
 			Usage: "skip any errors when mirroring",
 		},
 		cli.IntFlag{
-			Name:  "max-workers",
-			Usage: "maximum number of concurrent copies (default: autodetect)",
+			Name:   "max-workers",
+			Usage:  "maximum number of concurrent copies (0: automatic)",
+			EnvVar: envPrefix + "MAX_WORKERS",
 		},
 		checksumFlag,
 	}
@@ -174,6 +175,7 @@ FLAGS:
 ENVIRONMENT VARIABLES:
   MC_ENC_KMS: KMS encryption key in the form of (alias/prefix=key).
   MC_ENC_S3: S3 encryption key in the form of (alias/prefix=key).
+  MC_MAX_WORKERS: Maximum concurrent copies (0: automatic; overridden by --max-workers).
 
 EXAMPLES:
   01. Mirror a bucket recursively from MinIO cloud storage to a bucket on Amazon S3 cloud storage.
